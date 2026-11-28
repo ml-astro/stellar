@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Simulator — гравитационная песочница</title>
+<style>
+  :root { color-scheme: dark; --bg:#080e1d; --panel:#111b2d; --border:#26334c; --muted:#9aabc5; --text:#edf4ff; --accent:#3979dc; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; padding:24px; background:radial-gradient(ellipse at 50% 0%,#172642 0,#080e1d 60%); color:var(--text); font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; }
+  main { width:min(100%,1000px); margin:auto; }
+  h1 { margin:0 0 5px; font-size:clamp(24px,4vw,34px); letter-spacing:-.03em; }
+  .subtitle { margin:0 0 20px; color:var(--muted); }
+  .toolbar { display:flex; flex-wrap:wrap; gap:9px; margin-bottom:12px; }
+  button { border:1px solid var(--border); border-radius:11px; padding:10px 15px; background:#142138; color:var(--text); font:600 14px system-ui; cursor:pointer; }
+  button:hover { border-color:#6283b9; }
+  button:active { transform:scale(.98); }
+  button.primary { background:var(--accent); border-color:transparent; color:white; }
+  .mass-btn { display:flex; align-items:center; gap:10px; min-width:125px; justify-content:center; }
+  .mass-dot { width:15px; height:15px; border-radius:50%; background:#7dd3fc; box-shadow:0 0 12px #7dd3fc88; }
+  .stage { position:relative; height:min(65vh,600px); min-height:340px; overflow:hidden; border:1px solid #26334c; border-radius:16px; background:#080e1d; box-shadow:0 18px 60px #0005; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+  .hud { position:absolute; top:12px; left:14px; color:#b5c5df; font-size:12px; line-height:1.8; pointer-events:none; text-shadow:0 1px 5px #000; }
+  .hint { position:absolute; bottom:12px; left:10px; right:10px; text-align:center; color:#9aabc5; font-size:12px; pointer-events:none; text-shadow:0 1px 5px #000; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
+  .stat,.settings { border:1px solid var(--border); border-radius:12px; background:#111b2dcc; padding:12px 14px; }
+  .stat small { display:block; color:var(--muted); font-size:12px; }
+  .stat strong { font-size:20px; font-variant-numeric:tabular-nums; }
+  .settings { display:grid; grid-template-columns:1fr 1fr; gap:16px 24px; }
+  .setting-head { display:flex; justify-content:space-between; gap:10px; margin-bottom:7px; font-size:13px; font-weight:600; }
+  input[type=range] { width:100%; accent-color:#6da4ff; }
+  .range-labels { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; }
+  .help { margin:14px 2px 0; color:var(--muted); font-size:13px; }
+  @media(max-width:600px) { body{padding:14px} .stage{height:55vh;min-height:320px} .stats{gap:7px} .stat{padding:9px}.stat strong{font-size:16px}.settings{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<main>
+  <h1>Гравитационная песочница</h1>
+  <p class="subtitle">Создавай частицы, запускай их и наблюдай, как они взаимодействуют. Сперва выбери массу.</p>
+  <div class="toolbar">
+    <button id="mass" class="mass-btn" aria-label="Переключить массу"><span class="mass-dot"></span><span id="mass-label">1×</span><span aria-hidden="true">↻</span></button>
+    <button id="pause" class="primary">Ⅱ Пауза</button>
+    <button id="clear">↺ Очистить</button>
+  </div>
+  <div class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+    <div class="hud"><div id="status">● СИМУЛЯЦИЯ</div><div id="count">Частиц: 0</div><div id="total">Общая масса: 0</div></div>
+    <div class="hint" id="hint">Коснись полотна или потяни, чтобы задать начальную скорость</div>
+  </div>
+  <section class="stats">
+    <div class="stat"><small>Частиц</small><strong id="stat-count">0</strong></div>
+    <div class="stat"><small>Общая масса</small><strong id="stat-mass">0</strong></div>
+    <div class="stat"><small>Столкновений</small><strong id="stat-collisions">0</strong></div>
+  </section>
+  <section class="settings">
+    <div>
+      <div class="setting-head"><label for="gravity">Гравитационная постоянная</label><output id="gravity-value">120</output></div>
+      <input id="gravity" type="range" min="0" max="300" step="5" value="120">
+      <div class="range-labels"><span>Нулевая</span><span>Сильная</span></div>
+    </div>
+    <div>
+      <div class="setting-head"><label for="speed">Скорость времени</label><output id="speed-value">1.0×</output></div>
+      <input id="speed" type="range" min=".25" max="3" step=".25" value="1">
+      <div class="range-labels"><span>Медленно</span><span>Быстро</span></div>
+    </div>
+  </section>
+  <p class="help"><b>Управление:</b> кнопкой выбери массу (1× → 10× → 100× → 1000×). Короткое касание создаёт неподвижную частицу; перетаскивание задаёт её скорость. Во время симуляции можно добавлять новые объекты. При столкновении частицы сливаются с сохранением импульса.</p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('canvas'), ctx = canvas.getContext('2d'), stage = $('stage');
+  const masses = [1, 10, 100, 1000];
+  const colors = ['#7dd3fc', '#34d399', '#fbbf24', '#fb7185'];
+  let massIndex = 0, particles = [], running = true, gravity = 120, timeScale = 1;
+  let collisions = 0, lastTime = performance.now(), accumulator = 0, pointer = null;
+  let W = 0, H = 0, dpr = 1, frame = 0;
+
+  function resize() {
+    const rect = stage.getBoundingClientRect();
+    W = rect.width; H = rect.height; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  new ResizeObserver(resize).observe(stage);
+  window.addEventListener('resize', resize);
+
+  function radius(m) { return 2.8 + Math.sqrt(m) * 1.15; }
+  function updateMassButton() {
+    $('mass-label').textContent = masses[massIndex] + '×';
+    const dot = document.querySelector('.mass-dot');
+    dot.style.background = colors[massIndex];
+    dot.style.boxShadow = `0 0 12px ${colors[massIndex]}88`;
+  }
+  $('mass').addEventListener('click', () => { massIndex = (massIndex + 1) % masses.length; updateMassButton(); });
+  $('gravity').addEventListener('input', e => { gravity = +e.target.value; $('gravity-value').textContent = gravity; });
+  $('speed').addEventListener('input', e => { timeScale = +e.target.value; $('speed-value').textContent = timeScale.toFixed(2) + '×'; });
+  $('pause').addEventListener('click', () => {
+    running = !running;
+    $('pause').textContent = running ? 'Ⅱ Пауза' : '▶ Продолжить';
+    $('status').textContent = running ? '● СИМУЛЯЦИЯ' : 'Ⅱ ПАУЗА';
+    if (running) lastTime = performance.now();
+  });
+  $('clear').addEventListener('click', () => { particles = []; collisions = 0; accumulator = 0; updateStats(); draw(); });
+
+  function makeParticle(x, y, vx, vy, mass) {
+    const colorIndex = mass >= 1000 ? 3 : mass >= 100 ? 2 : mass >= 10 ? 1 : 0;
+    return { x, y, vx, vy, mass, color: colors[colorIndex] };
+  }
+  function pointerPos(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX-r.left, y: e.clientY-r.top };
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    const p = pointerPos(e);
+    pointer = { x0:p.x, y0:p.y, x:p.x, y:p.y, mass:masses[massIndex] };
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!pointer) return;
+    const p = pointerPos(e); pointer.x = p.x; pointer.y = p.y;
+  });
+  canvas.addEventListener('pointerup', e => {
+    if (!pointer) return;
+    const p = pointerPos(e), dx = p.x-pointer.x0, dy = p.y-pointer.y0;
+    const distance = Math.hypot(dx,dy);
+    particles.push(makeParticle(pointer.x0, pointer.y0, distance < 5 ? 0 : dx*.8, distance < 5 ? 0 : dy*.8, pointer.mass));
+    pointer = null;
+    $('hint').textContent = 'Коснись полотна или потяни, чтобы задать начальную скорость';
+    updateStats(); draw();
+  });
+  canvas.addEventListener('pointercancel', () => { pointer = null; });
+
+  function acceleration(p, all) {
+    let ax=0, ay=0;
+    for (const q of all) {
+      if (p === q) continue;
+      const dx=q.x-p.x, dy=q.y-p.y, r2=dx*dx+dy*dy+36;
+      const k=gravity*q.mass/(r2*Math.sqrt(r2));
+      ax += dx*k; ay += dy*k;
+    }
+    return {ax,ay};
+  }
+  function integrate(dt) {
+    const n=particles.length;
+    if (!n) return;
+    const ax=new Float64Array(n), ay=new Float64Array(n);
+    for(let i=0;i<n;i++){const a=acceleration(particles[i],particles);ax[i]=a.ax;ay[i]=a.ay;}
+    for(let i=0;i<n;i++){const p=particles[i];p.vx+=ax[i]*dt*.5;p.vy+=ay[i]*dt*.5;p.x+=p.vx*dt;p.y+=p.vy*dt;}
+    for(let i=0;i<n;i++){const a=acceleration(particles[i],particles);particles[i].vx+=a.ax*dt*.5;particles[i].vy+=a.ay*dt*.5;}
+    mergeCollisions();
+    particles=particles.filter(p=>p.x>=-2*W&&p.x<=3*W&&p.y>=-2*H&&p.y<=3*H);
+  }
+  function mergeCollisions() {
+    let changed=true, passes=0;
+    while(changed && passes++<12) {
+      changed=false;
+      outer: for(let i=0;i<particles.length;i++) for(let j=i+1;j<particles.length;j++) {
+        const a=particles[i],b=particles[j],dx=b.x-a.x,dy=b.y-a.y;
+        if(Math.hypot(dx,dy)<radius(a.mass)+radius(b.mass)) {
+          const m=a.mass+b.mass;
+          particles[i]=makeParticle((a.x*a.mass+b.x*b.mass)/m,(a.y*a.mass+b.y*b.mass)/m,
+            (a.vx*a.mass+b.vx*b.mass)/m,(a.vy*a.mass+b.vy*b.mass)/m,m);
+          particles.splice(j,1); collisions++; changed=true; break outer;
+        }
+      }
+    }
+  }
+  function draw() {
+    ctx.clearRect(0,0,W,H); ctx.fillStyle='#080e1d'; ctx.fillRect(0,0,W,H);
+    ctx.save(); ctx.strokeStyle='#25334c'; ctx.globalAlpha=.35; ctx.lineWidth=.5;
+    for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+    for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    ctx.restore();
+    for(const p of particles) {
+      const r=radius(p.mass); ctx.save(); ctx.shadowColor=p.color; ctx.shadowBlur=Math.min(25,r*2.5);
+      const grad=ctx.createRadialGradient(p.x-r*.3,p.y-r*.3,0,p.x,p.y,r);
+      grad.addColorStop(0,'#fff');grad.addColorStop(.28,p.color);grad.addColorStop(1,p.color+'88');
+      ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=grad;ctx.fill();ctx.restore();
+    }
+    if(pointer) {
+      const dx=pointer.x-pointer.x0,dy=pointer.y-pointer.y0,angle=Math.atan2(dy,dx);
+      ctx.save();ctx.strokeStyle='#fff';ctx.fillStyle='#fff';ctx.lineWidth=2;ctx.setLineDash([5,4]);
+      ctx.beginPath();ctx.moveTo(pointer.x0,pointer.y0);ctx.lineTo(pointer.x,pointer.y);ctx.stroke();ctx.setLineDash([]);
+      ctx.beginPath();ctx.moveTo(pointer.x,pointer.y);
+      ctx.lineTo(pointer.x-10*Math.cos(angle-.45),pointer.y-10*Math.sin(angle-.45));
+      ctx.lineTo(pointer.x-10*Math.cos(angle+.45),pointer.y-10*Math.sin(angle+.45));ctx.closePath();ctx.fill();
+      ctx.beginPath();ctx.arc(pointer.x0,pointer.y0,radius(pointer.mass),0,Math.PI*2);
+      ctx.fillStyle=colors[masses.indexOf(pointer.mass)];ctx.fill();ctx.restore();
+    }
+  }
+  function updateStats() {
+    const total=particles.reduce((s,p)=>s+p.mass,0);
+    $('count').textContent='Частиц: '+particles.length;
+    $('total').textContent='Общая масса: '+total.toLocaleString('ru-RU');
+    $('stat-count').textContent=particles.length;
+    $('stat-mass').textContent=total.toLocaleString('ru-RU');
+    $('stat-collisions').textContent=collisions;
+  }
+  function loop(now) {
+    const elapsed=Math.min((now-lastTime)/1000,.04); lastTime=now;
+    if(running) {
+      accumulator+=elapsed*timeScale; let steps=0;
+      while(accumulator>0 && steps<10) { const dt=Math.min(accumulator,.008); integrate(dt); accumulator-=dt; steps++; }
+      draw();
+      if(++frame%8===0) updateStats();
+    }
+    requestAnimationFrame(loop);
+  }
+  updateMassButton(); resize(); updateStats(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
