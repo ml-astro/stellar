@@ -20,7 +20,7 @@
   .mass-dot { width:15px; height:15px; border-radius:50%; background:#7dd3fc; box-shadow:0 0 12px #7dd3fc88; }
   .stage { position:relative; height:min(65vh,600px); min-height:340px; overflow:hidden; border:1px solid #26334c; border-radius:16px; background:#080e1d; box-shadow:0 18px 60px #0005; }
   canvas { display:block; width:100%; height:100%; touch-action:none; cursor:crosshair; }
-  .hud { position:absolute; top:12px; left:14px; color:#b5c5df; font-size:12px; line-height:1.8; pointer-events:none; text-shadow:0 1px 5px #000; }
+
   .hint { position:absolute; bottom:12px; left:10px; right:10px; text-align:center; color:#9aabc5; font-size:12px; pointer-events:none; text-shadow:0 1px 5px #000; }
   .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
   .stat,.settings { border:1px solid var(--border); border-radius:12px; background:#111b2dcc; padding:12px 14px; }
@@ -37,16 +37,15 @@
 <body>
 <main>
   <h1>Гравитационная песочница</h1>
-  <p class="subtitle">Создавай частицы, запускай их и наблюдай, как они взаимодействуют. Сперва выбери массу.</p>
+  <p class="subtitle">Создавай частицы, запускай их и наблюдай, как они взаимодействуют.</p>
   <div class="toolbar">
-    <button id="mass" class="mass-btn" aria-label="Переключить массу"><span class="mass-dot"></span><span id="mass-label">1×</span><span aria-hidden="true">↻</span></button>
-    <button id="pause" class="primary">Ⅱ Пауза</button>
-    <button id="clear">↺ Очистить</button>
+    <button id="mass" class="mass-btn" aria-label="Переключить массу"><span class="mass-dot"></span><span id="mass-label">1×</span><span aria-hidden="true">масса</span></button>
+    <button id="pause" class="primary">Пауза</button>
+    <button id="clear">Очистить</button>
+    <button id="cloud">Коллапс облака</button>
   </div>
   <div class="stage" id="stage">
     <canvas id="canvas"></canvas>
-    <div class="hud"><div id="status">● СИМУЛЯЦИЯ</div><div id="count">Частиц: 0</div><div id="total">Общая масса: 0</div></div>
-    <div class="hint" id="hint">Коснись полотна или потяни, чтобы задать начальную скорость</div>
   </div>
   <section class="stats">
     <div class="stat"><small>Частиц</small><strong id="stat-count">0</strong></div>
@@ -57,12 +56,10 @@
     <div>
       <div class="setting-head"><label for="gravity">Гравитационная постоянная</label><output id="gravity-value">120</output></div>
       <input id="gravity" type="range" min="0" max="300" step="5" value="120">
-      <div class="range-labels"><span>Нулевая</span><span>Сильная</span></div>
     </div>
     <div>
       <div class="setting-head"><label for="speed">Скорость времени</label><output id="speed-value">1.0×</output></div>
       <input id="speed" type="range" min=".25" max="3" step=".25" value="1">
-      <div class="range-labels"><span>Медленно</span><span>Быстро</span></div>
     </div>
   </section>
   <p class="help"><b>Управление:</b> кнопкой выбери массу (1× → 10× → 100× → 1000×). Короткое касание создаёт неподвижную частицу; перетаскивание задаёт её скорость. Во время симуляции можно добавлять новые объекты. При столкновении частицы сливаются с сохранением импульса.</p>
@@ -100,10 +97,38 @@
   $('pause').addEventListener('click', () => {
     running = !running;
     $('pause').textContent = running ? 'Ⅱ Пауза' : '▶ Продолжить';
-    $('status').textContent = running ? '● СИМУЛЯЦИЯ' : 'Ⅱ ПАУЗА';
     if (running) lastTime = performance.now();
   });
   $('clear').addEventListener('click', () => { particles = []; collisions = 0; accumulator = 0; updateStats(); draw(); });
+
+
+// Создаёт случайное облако из частиц массой 1, 10 или 100.
+  // Все частицы начинают движение с нулевой скоростью.
+  function addRandomCloud(count = 100) {
+    const centerX = W / 2, centerY = H / 2;
+    const spread = Math.min(W, H) * 0.6;
+    const cloudMasses = [1, 10];
+
+    for (let i = 0; i < count; i++) {
+  // Равномерное распределение по площади круга.
+  const angle = Math.random() * Math.PI * 2;
+  const distance = Math.sqrt(Math.random()) * spread;
+  const x = centerX + Math.cos(angle) * distance;
+  const y = centerY + Math.sin(angle) * distance;
+  const mass = cloudMasses[Math.floor(Math.random() * cloudMasses.length)];
+
+  // Небольшой случайный импульс
+  const impulse = 3;
+  const vx = (Math.random() * 2 - 1) * impulse;
+  const vy = (Math.random() * 2 - 1) * impulse;
+
+  particles.push(makeParticle(x, y, vx, vy, mass));
+}
+    updateStats();
+    draw();
+  }
+
+  $('cloud').addEventListener('click', () => addRandomCloud(100));
 
   function makeParticle(x, y, vx, vy, mass) {
     const colorIndex = mass >= 1000 ? 3 : mass >= 100 ? 2 : mass >= 10 ? 1 : 0;
@@ -129,7 +154,6 @@
     const distance = Math.hypot(dx,dy);
     particles.push(makeParticle(pointer.x0, pointer.y0, distance < 5 ? 0 : dx*.8, distance < 5 ? 0 : dy*.8, pointer.mass));
     pointer = null;
-    $('hint').textContent = 'Коснись полотна или потяни, чтобы задать начальную скорость';
     updateStats(); draw();
   });
   canvas.addEventListener('pointercancel', () => { pointer = null; });
@@ -194,8 +218,6 @@
   }
   function updateStats() {
     const total=particles.reduce((s,p)=>s+p.mass,0);
-    $('count').textContent='Частиц: '+particles.length;
-    $('total').textContent='Общая масса: '+total.toLocaleString('ru-RU');
     $('stat-count').textContent=particles.length;
     $('stat-mass').textContent=total.toLocaleString('ru-RU');
     $('stat-collisions').textContent=collisions;
